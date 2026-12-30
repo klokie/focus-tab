@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Focus Tab sound</title>
+    <link rel="stylesheet" href="newtab.css" />
+    <script type="module" src="player.js"></script>
+  </head>
+  <body class="player">
+    <iframe
+      id="video"
+      title="YouTube player"
+      allow="autoplay; encrypted-media"
+      hidden
+    ></iframe>
+    <h1 id="title"></h1>
+    <p id="problem" role="status"></p>
+    <div class="controls">
+      <button id="stop" type="button">Stop</button>
+      <a id="original" target="_blank" hidden>Open on YouTube</a>
+    </div>
+  </body>
+</html>

@@ -1,5 +1,5 @@
 // End-to-end check in real Chrome with a throwaway profile. No dependencies.
-//   node verify.mjs [--shots DIR] [today] [sync] [sound] [session] [closed]
+//   node verify.mjs [--shots DIR] [youtube] [today] [sync] [sound] [session] [closed]
 // CHROME=/path/to/chrome picks the browser. The scenarios run side by side, each
 // in its own Chrome, and take about a minute: two wait out a real session.
 
@@ -254,15 +254,15 @@ const seconds = (clock) => {
 const both = (a, b, probe) => Promise.all([probe(a), probe(b)]);
 
 const clock = (page) => page.text("#remaining");
-const links = (page) =>
+const stations = (page) =>
   page.evaluate(
-    `[...document.querySelectorAll("#services a")].map((a) => a.textContent + " " + a.href)`
+    `[...document.querySelectorAll("#station option")].map((o) => o.text + " " + o.value)`
   );
 
 async function setSettings(page, rows, focusMinutes) {
   await page.click("#open-settings");
   for (const [index, [name, url]] of rows.entries()) {
-    const row = `.service-row:nth-child(${index + 1})`;
+    const row = `.station-row:nth-child(${index + 1})`;
     await page.fill(`${row} [name=name]`, name);
     await page.fill(`${row} [name=url]`, url);
   }
@@ -272,6 +272,76 @@ async function setSettings(page, rows, focusMinutes) {
 // --- Scenarios -------------------------------------------------------------
 
 const scenarios = {
+  // Plays a real YouTube video in the side panel.
+  async youtube({ start, check, agree }) {
+    const chrome = await start();
+    const a = await chrome.openWindow();
+    const b = await chrome.openWindow();
+    const label = (page) => page.text("#sound");
+    const panels = async () =>
+      (await chrome.targets()).filter(
+        ({ type, url }) => type !== "tab" && url.endsWith("/player.html")
+      );
+    const oneNewPanel = (old) =>
+      until(async () => {
+        const open = await panels();
+        return open.length === 1 && open[0].targetId !== old && open[0];
+      }, 6000);
+    const choose = (page, index) =>
+      page.evaluate(`(() => {
+        const list = document.querySelector("#station");
+        list.selectedIndex = ${index};
+        list.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+    await a.click("#sound");
+    await agree("built-in rain plays", a, b, label, "Stop");
+    await a.click("#sound");
+    await agree("and stops", a, b, label, "Play");
+    await choose(a, 1);
+    await a.click("#sound");
+    const first = await oneNewPanel();
+    check("side panel opens", Boolean(first));
+    if (!first) return;
+    await agree("both windows show it playing", a, b, label, "Stop");
+    const panel = await chrome.attach(first.targetId);
+    const state = () => panel.evaluate("document.body.dataset.state");
+    check(
+      "YouTube plays",
+      await until(async () => (await state()) === "1", 20_000),
+      `state ${await state()} ${await panel.evaluate(
+        'document.querySelector("#problem").textContent'
+      )}`
+    );
+    const size = await panel.evaluate(`(() => {
+      const r = document.querySelector("#video").getBoundingClientRect();
+      return [Math.round(r.width), Math.round(r.height)];
+    })()`);
+    check(
+      "player is at least 200 by 200",
+      Math.min(...size) >= 200,
+      size.join(" x ")
+    );
+    if (SHOTS) {
+      const { data } = await panel.call("Page.captureScreenshot");
+      writeFileSync(join(SHOTS, "8-panel.png"), Buffer.from(data, "base64"));
+    }
+    await b.click("#sound");
+    await agree("stop from the other window", a, b, label, "Play");
+    check("panel is gone", await until(async () => !(await panels()).length));
+    await b.click("#sound");
+    const second = await oneNewPanel(first.targetId);
+    check("play again from B", Boolean(second));
+    await agree("both show it", a, b, label, "Stop");
+    await chrome.cdp("Target.closeTarget", { targetId: second.targetId });
+    await agree(
+      "closing the panel by hand counts as stop",
+      a,
+      b,
+      label,
+      "Play"
+    );
+  },
+
   // Tasks and events are written straight to storage: the test has no accounts.
   // Weather and the photo come from the real services.
   async today({ start, check, agree }) {
@@ -287,13 +357,19 @@ const scenarios = {
       await until(() => a.text("#weather"), 15_000),
       await a.text("#weather")
     );
+    const times = (await a.text("#sun")).match(/\d\d:\d\d/g) ?? [];
+    check(
+      "sun times in order",
+      times.length === 4 && times.join() === times.toSorted().join(),
+      await a.text("#sun")
+    );
     check(
       "photo loads",
       await until(() => a.visible("#wallpaper"), 20_000),
       await a.text("#credit-link")
     );
     check(
-      "nothing shown for services that are not connected",
+      "nothing shown for accounts that are not connected",
       !(await a.visible("#tasks")) && !(await a.visible("#events"))
     );
     await a.evaluate(`(async () => {
@@ -307,6 +383,7 @@ const scenarios = {
         ]},
         eventsFeed: { error: "", at, source: "", data: [
           event("Already over", -60, -30), event("On now", -10, 20),
+          { ...event("Birthday", -60, 600), allDay: true },
         ]},
       });
     })()`);
@@ -315,10 +392,24 @@ const scenarios = {
       "P3<b>Book</b> a rehearsal",
     ]);
     check(
-      "finished events are dropped",
+      "finished and all-day events are dropped",
       (await rows("event-list")(b)).length === 1
     );
     await a.shot("5-today");
+    await a.evaluate(`chrome.storage.local.set({
+      tasksFeed: { error: "", at: Date.now(), source: "", data:
+        Array.from({ length: 8 }, (_, n) => ({
+          title: "Task " + n, url: "https://app.todoist.com/app/task/" + n, priority: 2,
+        })) },
+    })`);
+    const count = async (page) => (await rows("task-list")(page)).length;
+    await agree("a long list starts at five", a, b, count, 5);
+    await a.click("#tasks-more");
+    check(
+      "and expands in that tab only",
+      (await count(a)) === 8 && (await count(b)) === 5
+    );
+    await a.shot("7-expanded");
     await a.click("#open-settings");
     await a.fill("#calendars", "https://example.com/private.ics");
     await a.click("#settings-form [type=submit]");
@@ -379,10 +470,6 @@ const scenarios = {
       chrome.cdp("Browser.getWindowForTarget", { targetId: page.targetId });
     const ids = (await both(a, b, windowOf)).map(({ windowId }) => windowId);
     check("two separate Chrome windows", ids[0] !== ids[1], ids.join(" / "));
-    await agree("default links", a, b, links, [
-      "Todoistapp.todoist.com https://app.todoist.com/app/today",
-      "Google Calendarcalendar.google.com https://calendar.google.com/",
-    ]);
     await agree("timer starts at 25:00", a, b, clock, "25:00");
     await a.shot("1-idle");
 
@@ -394,41 +481,42 @@ const scenarios = {
     await agree("focus replaced from B", a, b, focus, "Second thoughts");
     await b.evaluate("document.activeElement.blur()");
 
-    await setSettings(a, [["Todoist", "javascript:alert(1)"]], 25);
+    await setSettings(
+      a,
+      [["Bad", "https://example.com/watch?v=jn1PIHAp1UM"]],
+      25
+    );
     await a.click("#settings-form [type=submit]");
     await sleep(300);
     check(
-      "javascript: address refused",
+      "an address outside YouTube is refused",
       (await a.evaluate(`document.querySelector("#settings").open`)) &&
         (await a.text("#settings-error")).length > 0
     );
     await a.shot("2-settings");
     await a.click("#cancel-settings");
     const edited = [
-      ["Todoist", "app.todoist.com/app/today"],
-      ["Calendar", "https://calendar.google.com/"],
-      ["Local", "http://127.0.0.1:9/"],
+      ["Shore", "https://youtu.be/6jW4CZ-AoOg"],
+      ["Lists", "youtube.com/playlist?list=PLC77007E23FF423C6"],
     ];
-    const editedLinks = [
-      "Todoistapp.todoist.com https://app.todoist.com/app/today",
-      "Calendarcalendar.google.com https://calendar.google.com/",
-      "Local127.0.0.1:9 http://127.0.0.1:9/",
-    ];
+    const isEdited = async (page) =>
+      (await stations(page)).slice(0, 3).join() ===
+      "Rain, built in ,Shore https://youtu.be/6jW4CZ-AoOg,Lists youtube.com/playlist?list=PLC77007E23FF423C6";
     await setSettings(b, edited, 1);
     await b.click("#settings-form [type=submit]");
-    await agree("links edited in B", a, b, links, editedLinks);
+    await agree("sounds edited in B", a, b, isEdited, true);
     await agree("new session length reaches both", a, b, clock, "01:00");
 
     const pages = async () =>
       (await chrome.targets()).filter(({ type }) => type === "page");
     const before = (await pages()).map(({ targetId }) => targetId);
-    await a.click("#services li:nth-child(3) a");
+    await a.click("#projects a");
     const opened = await until(async () =>
       (await pages()).find(({ targetId }) => !before.includes(targetId))
     );
     check(
       "link opens in a new tab, Focus Tab stays",
-      Boolean(opened) && (await links(a)).length === 3,
+      Boolean(opened),
       opened?.url
     );
     await chrome.cdp("Target.closeTarget", { targetId: opened.targetId });
@@ -460,7 +548,7 @@ const scenarios = {
     await both(a, b, (page) => page.reload());
     await agree("paused time survives reload", a, b, clock, pausedAt);
     await agree("focus survives reload", a, b, focus, "Second thoughts");
-    await agree("links survive reload", a, b, links, editedLinks);
+    await agree("sounds survive reload", a, b, isEdited, true);
     await a.click("#start");
     await sleep(1200);
     await both(a, b, (page) => page.reload());
@@ -477,18 +565,18 @@ const scenarios = {
     await agree("reset stops both", a, b, startLabel, "Start");
 
     await a.click("#sound");
-    await until(async () => (await a.text("#sound")) === "Stop rain");
+    await until(async () => (await a.text("#sound")) === "Stop");
     await chrome.quit();
     chrome = await start();
     a = await chrome.openWindow();
     check(
-      "focus and links survive a Chrome restart",
-      (await focus(a)) === "Second thoughts" && (await links(a)).length === 3
+      "focus and sounds survive a Chrome restart",
+      (await focus(a)) === "Second thoughts" && (await isEdited(a))
     );
     await sleep(500);
     check(
       "rain stays off after a Chrome restart",
-      (await a.text("#sound")) === "Play rain" &&
+      (await a.text("#sound")) === "Play" &&
         (await audioTargets(chrome)).length === 0
     );
   },
@@ -500,7 +588,7 @@ const scenarios = {
     const label = (page) => page.text("#sound");
     check("silent until asked", (await audioTargets(chrome)).length === 0);
     await both(a, b, (page) => page.click("#sound"));
-    await agree("play, clicked in both at once", a, b, label, "Stop rain");
+    await agree("play, clicked in both at once", a, b, label, "Stop");
     await sleep(700);
     let heard = await listen(chrome);
     const pages = await audioTargets(chrome);
@@ -523,13 +611,13 @@ const scenarios = {
     );
     for (let round = 0; round < 3; round++) {
       await a.click("#sound");
-      await agree(`stop from A, round ${round + 1}`, a, b, label, "Play rain");
+      await agree(`stop from A, round ${round + 1}`, a, b, label, "Play");
       const gone = await until(
         async () => (await audioTargets(chrome)).length === 0
       );
       check("audio page gone", gone);
       await b.click("#sound");
-      await agree("play from B", a, b, label, "Stop rain");
+      await agree("play from B", a, b, label, "Stop");
       heard = await listen(chrome);
       check("still one copy", heard.loops === 3, `${heard.loops} loops`);
     }

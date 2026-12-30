@@ -2,7 +2,7 @@
 // worker only ever use local storage; this file copies between the two, newest
 // change wins. Todoist and calendar secrets are deliberately not in the list.
 
-const SYNCED = ["focus", "services", "settings", "place", "wallpaper"];
+const SYNCED = ["focus", "stations", "settings", "place", "wallpaper"];
 const PUSH_DELAY = 2000; // Typing saves on every letter; Chrome limits sync writes.
 
 const readStamps = async () =>

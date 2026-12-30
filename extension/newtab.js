@@ -1,17 +1,17 @@
 import {
   DEFAULTS,
-  MAX_SERVICES,
+  MAX_STATIONS,
   PROJECTS,
   formatClock,
   idleTimer,
-  normalizeUrl,
   remainingMs,
 } from "./shared.js";
 import { describeWeather, isCalendarAddress } from "./feeds.js";
 import { WALLPAPERS } from "./wallpapers.js";
+import { parseYouTube } from "./youtube.js";
 
 const $ = (id) => document.getElementById(id);
-const state = { ...DEFAULTS, timer: null, soundOn: false };
+const state = { ...DEFAULTS, timer: null, soundOn: false, player: null };
 
 async function send(command, data = {}) {
   const reply = await chrome.runtime.sendMessage({
@@ -86,27 +86,12 @@ function renderFocus() {
   if (input.value !== state.focus) input.value = state.focus;
 }
 
-function renderServices() {
-  $("services").replaceChildren(
-    ...state.services.map(({ name, url }) => {
-      const { host } = new URL(url);
-      const link = document.createElement("a");
-      link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      const label = document.createElement("span");
-      label.className = "name";
-      label.textContent = name || host;
-      const where = document.createElement("span");
-      where.className = "host";
-      where.textContent = host;
-      link.append(label, where);
-      const item = document.createElement("li");
-      item.append(link);
-      return item;
-    })
-  );
-}
+const formatTime = (time, timeZone) =>
+  new Date(time).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone,
+  });
 
 function outsideLink(text, url) {
   const link = document.createElement("a");
@@ -125,15 +110,37 @@ function renderWeather() {
         data.code
       )}, ${degrees(data.low)} to ${degrees(data.high)}`
     : "";
+  // In the place's own time. Far north, some of these do not happen every day.
+  const sun = data?.sun ?? {};
+  $("sun").textContent = [
+    ["First light", sun.firstLight],
+    ["sunrise", sun.sunrise],
+    ["sunset", sun.sunset],
+    ["last light", sun.lastLight],
+  ]
+    .filter(([, time]) => time)
+    .map(([name, time]) => `${name} ${formatTime(time, data.timezone)}`)
+    .join(", ");
 }
+
+const SHORT_LIST = 5;
+const expanded = { tasks: false, events: false }; // For this tab only.
 
 function renderRows(section, feed, rows, empty) {
   $(section).hidden = !feed;
+  $("connect-hint").hidden = Boolean(state.tasksFeed || state.eventsFeed);
   if (!feed) return;
   const note = $(`${section}-note`);
   note.textContent = feed.error || (rows.length ? "" : empty);
+  const more = $(`${section}-more`);
+  more.hidden = rows.length <= SHORT_LIST;
+  more.textContent = expanded[section]
+    ? "Show fewer"
+    : `Show all ${rows.length}`;
+  more.setAttribute("aria-expanded", String(expanded[section]));
+  const shown = expanded[section] ? rows : rows.slice(0, SHORT_LIST);
   note.previousElementSibling.replaceChildren(
-    ...rows.map(({ mark, title, url, urgent }) => {
+    ...shown.map(({ mark, title, url, urgent }) => {
       const label = document.createElement("span");
       label.className = urgent ? "mark urgent" : "mark";
       label.textContent = mark;
@@ -155,44 +162,32 @@ function renderTasks() {
   renderRows("tasks", feed, rows, "Nothing due today.");
 }
 
-const MAX_EVENTS = 5;
-
 function renderEvents() {
   const feed = state.eventsFeed;
   const now = Date.now();
   const midnight = new Date().setHours(24, 0, 0, 0);
   const rows = (feed?.data ?? [])
-    .filter(({ start, end }) => end > now || start >= now)
-    .slice(0, MAX_EVENTS)
-    .map(({ title, start, allDay, call }) => {
-      const time = allDay
-        ? "All day"
-        : new Date(start).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          });
-      return {
-        mark: start >= midnight ? `Tomorrow ${time.toLowerCase()}` : time,
-        urgent: !allDay && start <= now,
-        title,
-        url: normalizeUrl(call ?? "") ?? "https://calendar.google.com/",
-      };
-    });
+    .filter(({ start, end, allDay }) => !allDay && (end > now || start >= now))
+    .map(({ title, start, call }) => ({
+      mark: `${start >= midnight ? "Tomorrow " : ""}${formatTime(start)}`,
+      urgent: start <= now,
+      title,
+      url: call?.startsWith("https://") ? call : "https://calendar.google.com/",
+    }));
   renderRows("events", feed, rows, "Nothing more today or tomorrow.");
 }
 
-// Light text only once there is a photo behind it.
-function showPhoto(visible) {
-  $("wallpaper").hidden = !visible;
+// The boxes are laid out before the photo arrives, so nothing jumps when it does.
+const showBoxes = (visible) =>
   document.documentElement.toggleAttribute("data-wallpaper", visible);
-}
 
 function renderWallpaper() {
   const show = state.wallpaper && WALLPAPERS.length > 0;
   $("credit").hidden = !show;
   if (!show) {
     $("wallpaper").removeAttribute("src");
-    showPhoto(false);
+    $("wallpaper").hidden = true;
+    showBoxes(false);
     return;
   }
   const now = new Date();
@@ -203,12 +198,30 @@ function renderWallpaper() {
   $("credit-link").href = photo.page;
   if ($("wallpaper").getAttribute("src") !== photo.src) {
     $("wallpaper").src = photo.src;
+    showBoxes(true);
   }
 }
 
+const isPlaying = () => Boolean(state.soundOn || state.player);
+
 function renderSound() {
-  $("sound").textContent = state.soundOn ? "Stop rain" : "Play rain";
+  const known = state.stations.some(({ url }) => url === state.station);
+  $("station").replaceChildren(
+    new Option("Rain, built in", ""),
+    ...state.stations.map(({ name, url }) => new Option(name, url))
+  );
+  $("station").value = known ? state.station : "";
+  $("sound").textContent = isPlaying() ? "Stop" : "Play";
   $("volume").value = state.volume;
+}
+
+// A panel holds a lock for as long as it is open. Getting that lock means the
+// panel was closed, however that happened.
+async function watchPlayer(id) {
+  await new Promise((done) => setTimeout(done, 100));
+  await navigator.locks.request(`player ${id}`, { mode: "shared" }, () => {});
+  const { player } = await chrome.storage.session.get("player");
+  if (player === id) await chrome.storage.session.remove("player");
 }
 
 // --- Settings dialog -------------------------------------------------------
@@ -218,11 +231,11 @@ let settingsEdited = false;
 function fillSettings() {
   settingsEdited = false;
   $("settings-error").textContent = "";
-  $("service-rows").replaceChildren(
-    ...Array.from({ length: MAX_SERVICES }, (_, index) => {
-      const service = state.services[index] ?? { name: "", url: "" };
+  $("station-rows").replaceChildren(
+    ...Array.from({ length: MAX_STATIONS }, (_, index) => {
+      const station = state.stations[index] ?? { name: "", url: "" };
       const row = document.createElement("div");
-      row.className = "service-row";
+      row.className = "station-row";
       for (const [field, placeholder] of [
         ["name", "Name"],
         ["url", "Address"],
@@ -230,8 +243,8 @@ function fillSettings() {
         const input = document.createElement("input");
         input.name = field;
         input.placeholder = placeholder;
-        input.value = service[field];
-        input.setAttribute("aria-label", `Link ${index + 1} ${placeholder}`);
+        input.value = station[field];
+        input.setAttribute("aria-label", `Sound ${index + 1} ${placeholder}`);
         row.append(input);
       }
       return row;
@@ -258,21 +271,21 @@ function onSettingsChangedElsewhere() {
 
 async function saveSettings(event) {
   event.preventDefault();
-  const services = [];
-  for (const row of $("service-rows").children) {
+  const stations = [];
+  for (const row of $("station-rows").children) {
     const [nameInput, urlInput] = row.children;
     const name = nameInput.value.trim();
-    const url = normalizeUrl(urlInput.value);
+    const url = urlInput.value.trim();
     urlInput.removeAttribute("aria-invalid");
-    if (!name && !urlInput.value.trim()) continue;
-    if (!url) {
+    if (!name && !url) continue;
+    if (!parseYouTube(url)) {
       urlInput.setAttribute("aria-invalid", "true");
       urlInput.focus();
       $("settings-error").textContent =
-        "This link needs a web address, such as https://example.com.";
+        "This needs the address of a YouTube video or playlist.";
       return;
     }
-    services.push({ name, url });
+    stations.push({ name: name || "YouTube", url });
   }
   const calendars = $("calendars").value.split(/\s+/).filter(Boolean);
   if (!calendars.every(isCalendarAddress)) {
@@ -288,7 +301,7 @@ async function saveSettings(event) {
   };
   try {
     await send("configure", {
-      services,
+      stations,
       settings,
       placeName: $("place").value,
       wallpaper: $("use-wallpaper").checked,
@@ -319,13 +332,34 @@ on("reset", "click", run("timer-reset"));
 on("phase-focus", "click", run("timer-phase", { phase: "focus" }));
 on("phase-break", "click", run("timer-phase", { phase: "break" }));
 
-on("sound", "click", async () => {
-  const turnOn = !state.soundOn;
-  await run(turnOn ? "sound-on" : "sound-off")();
+let windowId;
+
+async function playSound() {
+  const station = $("station").value;
+  if (station) {
+    // First, and not awaited: Chrome opens the panel only straight after a click.
+    const opened = chrome.sidePanel.open({ windowId });
+    await chrome.storage.local.set({ station });
+    await run("sound-off")();
+    await opened.catch((error) => ($("notice").textContent = error.message));
+    return;
+  }
+  await chrome.storage.local.set({ station });
+  await run("sound-on")();
   const { soundOn } = await chrome.storage.session.get({ soundOn: false });
-  if (turnOn && !soundOn && !$("notice").textContent) {
+  if (!soundOn && !$("notice").textContent) {
     $("notice").textContent = "Chrome did not allow the sound to start.";
   }
+}
+
+on("sound", "click", async () => {
+  if (!isPlaying()) return playSound();
+  await chrome.storage.session.remove("player");
+  await run("sound-off")();
+});
+on("station", "change", () => {
+  if (isPlaying()) playSound();
+  else chrome.storage.local.set({ station: $("station").value });
 });
 on("volume", "input", (event) =>
   run("sound-volume", { volume: event.target.value })()
@@ -346,8 +380,23 @@ on("focus", "blur", async (event) => {
   event.target.value = focus;
 });
 
-on("wallpaper", "load", () => showPhoto(state.wallpaper));
-on("wallpaper", "error", () => showPhoto(false));
+for (const [section, render] of [
+  ["tasks", renderTasks],
+  ["events", renderEvents],
+]) {
+  on(`${section}-more`, "click", () => {
+    expanded[section] = !expanded[section];
+    render();
+  });
+}
+
+on("wallpaper", "load", () => {
+  $("wallpaper").hidden = !state.wallpaper;
+});
+on("wallpaper", "error", () => {
+  $("wallpaper").hidden = true;
+  $("wallpaper").removeAttribute("src"); // The next refresh tries again.
+});
 on("next-wallpaper", "click", () =>
   chrome.storage.local.set({ wallpaperSkip: state.wallpaperSkip + 1 })
 );
@@ -369,14 +418,20 @@ function apply(values) {
   state.timer ??= idleTimer("focus", state.settings);
   if ("timer" in values) renderTimer();
   if ("focus" in values) renderFocus();
-  if ("services" in values) renderServices();
-  if ("soundOn" in values || "volume" in values) renderSound();
+  if (
+    ["soundOn", "player", "volume", "station", "stations"].some(
+      (name) => name in values
+    )
+  ) {
+    renderSound();
+  }
+  if (values.player) watchPlayer(values.player);
   if ("weatherFeed" in values || "place" in values) renderWeather();
   if ("tasksFeed" in values) renderTasks();
   if ("eventsFeed" in values) renderEvents();
   if ("wallpaper" in values || "wallpaperSkip" in values) renderWallpaper();
   if (
-    ["services", "settings", "place", "wallpaper", "connections"].some(
+    ["stations", "settings", "place", "wallpaper", "connections"].some(
       (name) => name in values
     )
   ) {
@@ -396,7 +451,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 apply({
   ...(await chrome.storage.local.get({ ...DEFAULTS, timer: null })),
-  ...(await chrome.storage.session.get({ soundOn: false })),
+  ...(await chrome.storage.session.get({ soundOn: false, player: null })),
 });
 setInterval(tick, 200);
 document.addEventListener("visibilitychange", tick);
@@ -407,6 +462,7 @@ $("projects").append(
 
 function refresh() {
   if (document.hidden) return;
+  chrome.windows.getCurrent().then(({ id }) => (windowId = id));
   renderEvents(); // Events end and days change without any new data.
   renderWallpaper();
   send("refresh").catch(() => {}); // The next minute tries again.

@@ -1,13 +1,17 @@
 // State shapes and pure logic, shared by the new-tab page and the service worker.
 
-export const MAX_SERVICES = 5;
+export const MAX_STATIONS = 5;
 
 export const DEFAULTS = {
   focus: "",
-  services: [
-    { name: "Todoist", url: "https://app.todoist.com/app/today" },
-    { name: "Google Calendar", url: "https://calendar.google.com/" },
+  // Background sounds from YouTube. The built-in rain is always there too.
+  stations: [
+    { name: "Rain", url: "https://www.youtube.com/watch?v=jn1PIHAp1UM" },
+    { name: "Forest", url: "https://www.youtube.com/watch?v=2cLQjwf4Y9g" },
+    { name: "Waves", url: "https://www.youtube.com/watch?v=6jW4CZ-AoOg" },
+    { name: "Café", url: "https://www.youtube.com/watch?v=MoKv7mSCddI" },
   ],
+  station: "", // Address of the chosen one. Empty means the built-in rain.
   settings: { focusMinutes: 25, breakMinutes: 5, chime: true },
   volume: 0.5,
   place: { name: "Stockholm", latitude: 59.3293, longitude: 18.0686 },
@@ -72,25 +76,4 @@ export function formatClock(ms) {
   const total = Math.ceil(ms / 1000);
   const minutes = String(Math.floor(total / 60)).padStart(2, "0");
   return `${minutes}:${String(total % 60).padStart(2, "0")}`;
-}
-
-// --- Links -----------------------------------------------------------------
-
-// Returns a clean http(s) URL, or null. Other schemes (javascript:, file:) are
-// refused. A bare host gets https; a host with a port or no dot gets http,
-// because that is a machine on the local network.
-export function normalizeUrl(raw) {
-  let text = raw.trim();
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
-    const host = text.match(/^([\w.-]+)(:\d+)?(?=[/?#]|$)/);
-    if (!host) return null;
-    const isLocal = Boolean(host[2]) || !host[1].includes(".");
-    text = `${isLocal ? "http" : "https"}://${text}`;
-  }
-  try {
-    const url = new URL(text);
-    return ["http:", "https:"].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
 }

@@ -2,6 +2,7 @@
 // and returns plain data, or throws an Error with a message fit to show.
 
 import { eventsBetween } from "./ics.js";
+import { sunTimes } from "./sun.js";
 
 async function get(url, options) {
   try {
@@ -50,12 +51,14 @@ export async function fetchWeather({ latitude, longitude }) {
   });
   const response = await get(`https://api.open-meteo.com/v1/forecast?${query}`);
   if (!response.ok) throw new Error("Weather is not available.");
-  const { current, daily } = await response.json();
+  const { current, daily, timezone } = await response.json();
   return {
     temperature: current.temperature_2m,
     code: current.weather_code,
     high: daily.temperature_2m_max[0],
     low: daily.temperature_2m_min[0],
+    timezone,
+    sun: sunTimes(Date.parse(daily.time[0]), latitude, longitude),
   };
 }
 
@@ -74,8 +77,6 @@ export function describeWeather(code) {
 }
 
 // --- Todoist ---------------------------------------------------------------
-
-const MAX_TASKS = 5;
 
 const plainText = (markdown) =>
   markdown
@@ -100,7 +101,6 @@ export async function fetchTasks(token) {
         b.priority - a.priority ||
         (a.due?.date ?? "").localeCompare(b.due?.date ?? "")
     )
-    .slice(0, MAX_TASKS)
     .map(({ id, content, priority }) => ({
       title: plainText(content),
       url: `https://app.todoist.com/app/task/${encodeURIComponent(id)}`,

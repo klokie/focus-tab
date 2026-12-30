@@ -1,7 +1,7 @@
 # Focus Tab
 
 A Chrome new tab with one focus, a shared pomodoro timer, today's Todoist tasks
-and calendar events, the weather, a short list of links and a rain sound.
+and calendar events, the weather and background sound.
 
 ## Install
 
@@ -16,35 +16,45 @@ Chrome 123 or later.
 
 Everything is under **Settings** on the new tab. None of it needs OAuth.
 
-- **Todoist**: paste the API token from Todoist's Settings, Integrations, Developer. Shows the five highest-priority tasks that are due today or overdue. Read-only here, but the token itself has full access to your account.
-- **Calendar**: paste a calendar's _Secret address in iCal format_ from Google Calendar's settings. One per line for several calendars. Shows up to five events until the end of tomorrow. The address is read-only. Google can take a while to add new events to it.
-- **Weather**: type a place. Stockholm is the default.
+- **Todoist**: paste the API token from Todoist's Settings, Integrations, Developer. Shows tasks that are due today or overdue, highest priority first; five until you expand the list. Read-only here, but the token itself has full access to your account.
+- **Calendar**: paste a calendar's _Secret address in iCal format_ from Google Calendar's settings. One per line for several calendars. Shows events until the end of tomorrow, without all-day ones. The address is read-only. Google can take a while to add new events to it.
+- **Weather and sun times**: type a place. Stockholm is the default.
+
+## Sound
+
+Pick a sound next to the Play button. The rain is synthesized and works offline.
+The rest are YouTube videos, live streams or playlists, set in Settings. They
+play in Chrome's side panel, because YouTube requires a visible player; the panel
+stays open while you change tabs. YouTube's ads, cookies and embedding rules
+apply. Some videos do not allow embedding.
 
 ## Sync
 
-Focus, links, session lengths, place and the photo setting follow your Chrome
+Focus, sounds, session lengths, place and the photo setting follow your Chrome
 sync account; the newest change wins. The Todoist token, the calendar addresses,
 the running timer and the rain stay on each computer.
 
 ## Privacy
 
 - No analytics and no server of its own.
-- Requests go to Open-Meteo (weather, sees the place), Wikimedia (photos), Todoist and Google Calendar (only when connected). The extension's content policy blocks every other address.
+- Requests go to Open-Meteo (weather, sees the place), Wikimedia (photos), Todoist and Google Calendar (only when connected), and YouTube (only while you play a YouTube sound). The extension's content policy blocks every other address.
 - The token and calendar addresses are stored unencrypted in the Chrome profile, like any extension's data.
 
 ## How it works
 
-| File                | Job                                                                |
-| ------------------- | ------------------------------------------------------------------ |
-| `shared.js`         | Defaults, footer projects, timer arithmetic, link checking         |
-| `service-worker.js` | The only writer of timer and sound state; fetches and stores feeds |
-| `feeds.js`          | Weather, Todoist and calendar requests                             |
-| `ics.js`            | Reads iCalendar files, including repeating events and time zones   |
-| `sync.js`           | Copies preferences between local storage and Chrome sync           |
-| `newtab.*`          | The page. Draws whatever is in storage and redraws when it changes |
-| `wallpapers.js`     | The photo list                                                     |
-| `offscreen.*`       | The one audio player, so rain cannot play twice                    |
-| `ambient.js`        | Synthesizes the rain. No audio files                               |
+| File                     | Job                                                                |
+| ------------------------ | ------------------------------------------------------------------ |
+| `shared.js`              | Defaults, footer projects, timer arithmetic                        |
+| `service-worker.js`      | The only writer of timer and sound state; fetches and stores feeds |
+| `feeds.js`               | Weather, Todoist and calendar requests                             |
+| `ics.js`                 | Reads iCalendar files, including repeating events and time zones   |
+| `player.*`, `youtube.js` | The YouTube player in the side panel                               |
+| `sun.js`                 | Sunrise, sunset, first and last light (civil twilight)             |
+| `sync.js`                | Copies preferences between local storage and Chrome sync           |
+| `newtab.*`               | The page. Draws whatever is in storage and redraws when it changes |
+| `wallpapers.js`          | The photo list                                                     |
+| `offscreen.*`            | The one audio player, so rain cannot play twice                    |
+| `ambient.js`             | Synthesizes the rain. No audio files                               |
 
 A running timer is saved as the time it ends, so windows cannot drift apart. The
 `key` in the manifest is a public key that gives the extension the same ID on
@@ -53,7 +63,7 @@ every computer, which Chrome sync needs.
 ## Test
 
 ```bash
-node --test tests/ics.test.mjs
+node --test tests/*.test.mjs
 node tests/verify.mjs
 ```
 

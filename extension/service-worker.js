@@ -3,11 +3,10 @@
 
 import {
   DEFAULTS,
-  MAX_SERVICES,
+  MAX_STATIONS,
   clampMinutes,
   clampVolume,
   idleTimer,
-  normalizeUrl,
   pauseTimer,
   remainingMs,
   startTimer,
@@ -20,6 +19,7 @@ import {
   isCalendarAddress,
 } from "./feeds.js";
 import { startSync } from "./sync.js";
+import { parseYouTube } from "./youtube.js";
 
 const ALARM = "timer-end";
 const LATE_MS = 60_000; // No chime for a session that ended while Chrome was closed.
@@ -88,6 +88,7 @@ async function tellAudio(message) {
 
 async function setSound(on) {
   if (on) {
+    await chrome.storage.session.remove("player"); // Closes a YouTube panel.
     const { volume } = await chrome.storage.local.get({
       volume: DEFAULTS.volume,
     });
@@ -110,7 +111,7 @@ async function setVolume(value) {
 // --- Settings --------------------------------------------------------------
 
 async function configure({
-  services,
+  stations,
   settings,
   placeName,
   wallpaper,
@@ -122,10 +123,9 @@ async function configure({
     !wanted || wanted === saved.place.name
       ? saved.place
       : await findPlace(wanted);
-  const cleanServices = services
-    .slice(0, MAX_SERVICES)
-    .map(({ name, url }) => ({ name, url: normalizeUrl(url) }))
-    .filter(({ url }) => url);
+  const cleanStations = stations
+    .slice(0, MAX_STATIONS)
+    .filter(({ url }) => parseYouTube(url));
   const cleanSettings = {
     focusMinutes: clampMinutes(
       settings.focusMinutes,
@@ -139,7 +139,7 @@ async function configure({
   };
   const { timer } = await loadTimer();
   await chrome.storage.local.set({
-    services: cleanServices,
+    stations: cleanStations,
     settings: cleanSettings,
     place,
     wallpaper: Boolean(wallpaper),
@@ -274,6 +274,13 @@ chrome.runtime.onMessage.addListener((message, _sender, respond) => {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM) enqueue(finishIfDue);
+});
+
+// A new version may store different data in the feeds, so start them afresh.
+chrome.runtime.onInstalled.addListener(async () => {
+  await chrome.storage.local.remove([...Object.keys(feeds), "services"]);
+  await chrome.storage.sync.remove("services"); // Links, before 1.3.
+  refreshFeeds();
 });
 
 // Registered so the worker wakes with the browser; reconcile() below does the work.
