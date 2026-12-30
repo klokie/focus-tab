@@ -60,6 +60,9 @@ A running timer is saved as the time it ends, so windows cannot drift apart. The
 `key` in the manifest is a public key that gives the extension the same ID on
 every computer, which Chrome sync needs.
 
+The footer links to my own projects. Change `PROJECTS` in `shared.js` to show
+yours.
+
 ## Test
 
 ```bash
@@ -69,3 +72,7 @@ node tests/verify.mjs
 
 The second needs Node 22, Chrome and a network connection, and takes about 70
 seconds. It uses throwaway profiles.
+
+## License
+
+MIT. The photos are CC0, from Wikimedia Commons.
