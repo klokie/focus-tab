@@ -1,11 +1,10 @@
-// The only writer of timer and sound state. Commands from every window go
+// The only writer of timer state. Commands from every window go
 // through one queue, so two windows clicking at once cannot race.
 
 import {
   DEFAULTS,
   MAX_STATIONS,
   clampMinutes,
-  clampVolume,
   idleTimer,
   pauseTimer,
   remainingMs,
@@ -59,53 +58,25 @@ async function finishIfDue() {
   await saveTimer(
     idleTimer(timer.phase === "focus" ? "break" : "focus", settings)
   );
-  if (settings.chime && !late) await tellAudio({ command: "chime" });
+  if (settings.chime && !late) await playChime();
   return true;
 }
 
-// --- Sound -----------------------------------------------------------------
-// One offscreen document plays all audio. Chrome allows only one per profile,
-// so a second window cannot start a second copy. "On" lives in session storage:
-// it is forgotten when Chrome quits, so sound never starts by itself.
+// --- Chime -----------------------------------------------------------------
 
-async function hasAudioDocument() {
-  const contexts = await chrome.runtime.getContexts({
+async function playChime() {
+  const open = await chrome.runtime.getContexts({
     contextTypes: ["OFFSCREEN_DOCUMENT"],
   });
-  return contexts.length > 0;
-}
-
-async function tellAudio(message) {
-  if (!(await hasAudioDocument())) {
+  if (!open.length) {
     await chrome.offscreen.createDocument({
       url: "offscreen.html",
       reasons: ["AUDIO_PLAYBACK"],
-      justification: "Plays the rain sound and the end-of-session chime.",
+      justification: "Plays the end-of-session chime.",
     });
   }
-  return chrome.runtime.sendMessage({ target: "audio", ...message });
-}
-
-async function setSound(on) {
-  if (on) {
-    await chrome.storage.session.remove("player"); // Closes a YouTube panel.
-    const { volume } = await chrome.storage.local.get({
-      volume: DEFAULTS.volume,
-    });
-    const reply = await tellAudio({ command: "play", volume });
-    await chrome.storage.session.set({ soundOn: reply.playing });
-    return;
-  }
-  await chrome.storage.session.set({ soundOn: false });
-  if (!(await hasAudioDocument())) return;
-  const reply = await tellAudio({ command: "stop" });
-  if (reply.idle) await chrome.offscreen.closeDocument();
-}
-
-async function setVolume(value) {
-  const volume = clampVolume(value);
-  await chrome.storage.local.set({ volume });
-  if (await hasAudioDocument()) await tellAudio({ command: "volume", volume });
+  // The page has nothing to answer, which Chrome reports as an error.
+  chrome.runtime.sendMessage({ target: "audio" }).catch(() => {});
 }
 
 // --- Settings --------------------------------------------------------------
@@ -254,9 +225,6 @@ const commands = {
     await saveTimer(idleTimer(phase === "break" ? "break" : "focus", settings));
   },
   "timer-due": finishIfDue,
-  "sound-on": () => setSound(true),
-  "sound-off": () => setSound(false),
-  "sound-volume": ({ volume }) => setVolume(volume),
   configure,
   // Not awaited: a slow network must not hold up the timer's queue.
   refresh: async () => refreshFeeds(),
@@ -287,13 +255,9 @@ chrome.runtime.onInstalled.addListener(async () => {
 chrome.runtime.onStartup.addListener(() => {});
 
 // Runs each time Chrome starts the worker. Catches a session that ended while
-// Chrome was closed, and an audio document that Chrome has shut down.
+// Chrome was closed.
 async function reconcile() {
   if (!(await finishIfDue())) await saveTimer((await loadTimer()).timer);
-  const { soundOn } = await chrome.storage.session.get({ soundOn: false });
-  if (soundOn && !(await hasAudioDocument())) {
-    await chrome.storage.session.set({ soundOn: false });
-  }
 }
 enqueue(reconcile);
 startSync();

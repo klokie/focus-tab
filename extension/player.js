@@ -1,15 +1,18 @@
-// The YouTube player, in Chrome's side panel: always visible while it plays, as
-// YouTube requires, and still there when tabs change.
+// The YouTube player. It runs in a small frame on the new tab ("#inline"), or in
+// Chrome's side panel, where it survives closing the tab. Always visible, as
+// YouTube requires.
 //
-// `player` in session storage names the one panel that may play. Each panel
-// holds a lock with its own name, so an open tab notices when it is gone.
+// `player` in session storage names the one player that may play. Its owner
+// holds a lock with that name, so any open tab notices when it is gone. The new
+// tab does that for its own frame; the side panel does it here.
 
-import { DEFAULTS } from "./shared.js";
+import { DEFAULTS, pickStation } from "./shared.js";
 import { embedUrl, identifyToYouTube, parseYouTube } from "./youtube.js";
 
 const YOUTUBE = "https://www.youtube.com";
 const $ = (id) => document.getElementById(id);
 const me = crypto.randomUUID();
+const inline = location.hash === "#inline";
 let playing = "";
 
 function tell(message) {
@@ -25,23 +28,20 @@ async function applyVolume() {
 }
 
 async function load() {
-  const { station, stations } = await chrome.storage.local.get({
-    station: DEFAULTS.station,
-    stations: DEFAULTS.stations,
-  });
-  if (station === playing) return;
-  const source = parseYouTube(station);
-  if (!source) {
-    $("title").textContent = "Choose a sound on the new tab.";
-    return;
-  }
-  playing = station;
-  $("title").textContent =
-    stations.find(({ url }) => url === station)?.name ?? "";
+  const chosen = pickStation(
+    await chrome.storage.local.get({
+      station: DEFAULTS.station,
+      stations: DEFAULTS.stations,
+    })
+  );
+  if (!chosen || chosen.url === playing) return;
+  const source = parseYouTube(chosen.url);
+  playing = chosen.url;
+  $("title").textContent = chosen.name;
   $("problem").textContent = "";
-  $("original").href = station;
+  $("original").href = chosen.url;
   $("original").hidden = false;
-  await chrome.storage.session.set({ player: me });
+  if (!inline) await chrome.storage.session.set({ player: me });
   await identifyToYouTube();
   $("video").src = embedUrl(source, location.origin);
   $("video").hidden = false;
@@ -63,6 +63,7 @@ window.addEventListener("message", ({ origin, source, data }) => {
     applyVolume();
   }
   if (message.event === "onError") {
+    if (inline) $("video").hidden = true; // No room for both.
     $("problem").textContent =
       "YouTube will not play this one here. Its owner may not allow it.";
   }
@@ -74,14 +75,19 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.volume) applyVolume();
   if (area === "local" && changes.station) load();
   // Stopped, or another window took over.
-  if (area === "session" && changes.player && playing) {
+  if (area === "session" && changes.player && playing && !inline) {
     if (changes.player.newValue !== me) window.close();
   }
 });
 
 $("stop").addEventListener("click", () => window.close());
 
-navigator.locks.request(`player ${me}`, async () => {
-  await load();
-  await new Promise(() => {}); // Held until this panel closes.
-});
+document.body.classList.toggle("inline", inline);
+if (inline) {
+  load();
+} else {
+  navigator.locks.request(`player ${me}`, async () => {
+    await load();
+    await new Promise(() => {}); // Held until this panel closes.
+  });
+}

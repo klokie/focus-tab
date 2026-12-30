@@ -4,14 +4,16 @@ import {
   PROJECTS,
   formatClock,
   idleTimer,
+  pickStation,
   remainingMs,
 } from "./shared.js";
 import { describeWeather, isCalendarAddress } from "./feeds.js";
+import { icon } from "./icons.js";
 import { WALLPAPERS } from "./wallpapers.js";
 import { parseYouTube } from "./youtube.js";
 
 const $ = (id) => document.getElementById(id);
-const state = { ...DEFAULTS, timer: null, soundOn: false, player: null };
+const state = { ...DEFAULTS, timer: null, player: null };
 
 async function send(command, data = {}) {
   const reply = await chrome.runtime.sendMessage({
@@ -102,25 +104,43 @@ function outsideLink(text, url) {
   return link;
 }
 
+// An icon or short text with its meaning as the tooltip and for screen readers.
+function reading(mark, value, meaning) {
+  const item = document.createElement("span");
+  item.className = "reading";
+  item.title = `${meaning} ${value}`.trim();
+  item.role = "img";
+  item.ariaLabel = item.title;
+  item.append(mark, value);
+  return item;
+}
+
 function renderWeather() {
   const { data } = state.weatherFeed ?? {};
+  $("weather").replaceChildren();
+  $("sun").replaceChildren();
+  if (!data) return;
   const degrees = (value) => `${Math.round(value)}°`;
-  $("weather").textContent = data
-    ? `${state.place.name} ${degrees(data.temperature)} ${describeWeather(
-        data.code
-      )}, ${degrees(data.low)} to ${degrees(data.high)}`
-    : "";
+  const [picture, text] = describeWeather(data.code, data.isDay);
+  $("weather").append(
+    state.place.name,
+    reading(icon(picture), degrees(data.temperature), `${text},`),
+    reading("↓", degrees(data.low), "Lowest today"),
+    reading("↑", degrees(data.high), "Highest today")
+  );
   // In the place's own time. Far north, some of these do not happen every day.
-  const sun = data?.sun ?? {};
-  $("sun").textContent = [
-    ["First light", sun.firstLight],
-    ["sunrise", sun.sunrise],
-    ["sunset", sun.sunset],
-    ["last light", sun.lastLight],
-  ]
-    .filter(([, time]) => time)
-    .map(([name, time]) => `${name} ${formatTime(time, data.timezone)}`)
-    .join(", ");
+  for (const [name, meaning] of [
+    ["firstLight", "First light"],
+    ["sunrise", "Sunrise"],
+    ["sunset", "Sunset"],
+    ["lastLight", "Last light"],
+  ]) {
+    const time = data.sun[name];
+    if (!time) continue;
+    $("sun").append(
+      reading(icon(name), formatTime(time, data.timezone), meaning)
+    );
+  }
 }
 
 const SHORT_LIST = 5;
@@ -202,23 +222,19 @@ function renderWallpaper() {
   }
 }
 
-const isPlaying = () => Boolean(state.soundOn || state.player);
-
 function renderSound() {
-  const known = state.stations.some(({ url }) => url === state.station);
+  $("sound-controls").hidden = !state.stations.length;
   $("station").replaceChildren(
-    new Option("Rain, built in", ""),
     ...state.stations.map(({ name, url }) => new Option(name, url))
   );
-  $("station").value = known ? state.station : "";
-  $("sound").textContent = isPlaying() ? "Stop" : "Play";
+  $("station").value = pickStation(state)?.url ?? "";
+  $("sound").textContent = state.player ? "Stop" : "Play";
   $("volume").value = state.volume;
 }
 
-// A panel holds a lock for as long as it is open. Getting that lock means the
-// panel was closed, however that happened.
+// Whoever plays, a tab or the side panel, holds a lock for as long as it is
+// open. Getting that lock means it was closed, however that happened.
 async function watchPlayer(id) {
-  await new Promise((done) => setTimeout(done, 100));
   await navigator.locks.request(`player ${id}`, { mode: "shared" }, () => {});
   const { player } = await chrome.storage.session.get("player");
   if (player === id) await chrome.storage.session.remove("player");
@@ -334,35 +350,53 @@ on("phase-break", "click", run("timer-phase", { phase: "break" }));
 
 let windowId;
 
-async function playSound() {
-  const station = $("station").value;
-  if (station) {
-    // First, and not awaited: Chrome opens the panel only straight after a click.
-    const opened = chrome.sidePanel.open({ windowId });
-    await chrome.storage.local.set({ station });
-    await run("sound-off")();
-    await opened.catch((error) => ($("notice").textContent = error.message));
-    return;
-  }
-  await chrome.storage.local.set({ station });
-  await run("sound-on")();
-  const { soundOn } = await chrome.storage.session.get({ soundOn: false });
-  if (!soundOn && !$("notice").textContent) {
-    $("notice").textContent = "Chrome did not allow the sound to start.";
-  }
+// The player in this tab, if there is one: its name, and how to let go of its lock.
+let inline = null;
+
+async function playInline() {
+  const id = crypto.randomUUID();
+  const frame = document.createElement("iframe");
+  frame.src = "player.html#inline";
+  frame.title = "Sound";
+  frame.allow = "autoplay; encrypted-media";
+  await chrome.storage.local.set({ station: $("station").value });
+  await new Promise((ready) => {
+    navigator.locks.request(`player ${id}`, () => {
+      ready();
+      return new Promise((release) => (inline = { id, frame, release }));
+    });
+  });
+  $("inline").prepend(frame);
+  $("inline").hidden = false;
+  await chrome.storage.session.set({ player: id });
 }
 
-on("sound", "click", async () => {
-  if (!isPlaying()) return playSound();
-  await chrome.storage.session.remove("player");
-  await run("sound-off")();
-});
-on("station", "change", () => {
-  if (isPlaying()) playSound();
-  else chrome.storage.local.set({ station: $("station").value });
+// Removes this tab's player once it was stopped or something else took over.
+async function dropInline() {
+  if (!inline) return;
+  const { player } = await chrome.storage.session.get("player");
+  if (!inline || player === inline.id) return;
+  inline.frame.remove();
+  inline.release();
+  inline = null;
+  $("inline").hidden = true;
+}
+
+on("sound", "click", () =>
+  state.player ? chrome.storage.session.remove("player") : playInline()
+);
+// A player that is already open picks this up by itself.
+on("station", "change", () =>
+  chrome.storage.local.set({ station: $("station").value })
+);
+on("to-panel", "click", () => {
+  // Chrome opens the panel only straight after a click. Once open, it takes over.
+  chrome.sidePanel
+    .open({ windowId })
+    .catch((error) => ($("notice").textContent = error.message));
 });
 on("volume", "input", (event) =>
-  run("sound-volume", { volume: event.target.value })()
+  chrome.storage.local.set({ volume: Number(event.target.value) })
 );
 
 on("focus", "input", (event) =>
@@ -419,12 +453,11 @@ function apply(values) {
   if ("timer" in values) renderTimer();
   if ("focus" in values) renderFocus();
   if (
-    ["soundOn", "player", "volume", "station", "stations"].some(
-      (name) => name in values
-    )
+    ["player", "volume", "station", "stations"].some((name) => name in values)
   ) {
     renderSound();
   }
+  if ("player" in values) dropInline();
   if (values.player) watchPlayer(values.player);
   if ("weatherFeed" in values || "place" in values) renderWeather();
   if ("tasksFeed" in values) renderTasks();
@@ -451,7 +484,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 apply({
   ...(await chrome.storage.local.get({ ...DEFAULTS, timer: null })),
-  ...(await chrome.storage.session.get({ soundOn: false, player: null })),
+  ...(await chrome.storage.session.get({ player: null })),
 });
 setInterval(tick, 200);
 document.addEventListener("visibilitychange", tick);

@@ -315,12 +315,51 @@ dialog input[aria-invalid="true"] {
 /* --- Today, footer and photo ---------------------------------------------- */
 
 .outside {
-  min-height: 42px; /* Two lines, so late weather moves nothing. */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 32px;
+  min-height: 24px; /* So late weather moves nothing. */
   margin-inline: 24px auto;
 }
 
-header {
-  align-items: flex-start;
+.outside p {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+
+.reading {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#inline {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 4px 20px;
+  align-items: start;
+  justify-items: start;
+  margin-top: 20px;
+}
+
+/* 200 by 200 is the smallest player YouTube allows. */
+#inline iframe {
+  width: 200px;
+  height: 200px;
+  border: 0;
+  border-radius: 8px;
 }
 
 [id$="-more"] {
@@ -520,4 +559,21 @@ h2.meta a:hover {
 
 .player a {
   color: var(--muted);
+}
+
+.player.inline {
+  gap: 8px;
+  height: 100vh;
+  padding: 0;
+  overflow: hidden;
+  font-size: 15px;
+}
+
+.player.inline iframe {
+  height: 200px;
+  border-radius: 0;
+}
+
+.player.inline :is(h1, #stop) {
+  display: none;
 }

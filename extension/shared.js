@@ -4,14 +4,14 @@ export const MAX_STATIONS = 5;
 
 export const DEFAULTS = {
   focus: "",
-  // Background sounds from YouTube. The built-in rain is always there too.
+  // Background sounds from YouTube.
   stations: [
     { name: "Rain", url: "https://www.youtube.com/watch?v=jn1PIHAp1UM" },
     { name: "Forest", url: "https://www.youtube.com/watch?v=2cLQjwf4Y9g" },
     { name: "Waves", url: "https://www.youtube.com/watch?v=6jW4CZ-AoOg" },
     { name: "Café", url: "https://www.youtube.com/watch?v=MoKv7mSCddI" },
   ],
-  station: "", // Address of the chosen one. Empty means the built-in rain.
+  station: "", // Address of the chosen one. Otherwise, the first is used.
   settings: { focusMinutes: 25, breakMinutes: 5, chime: true },
   volume: 0.5,
   place: { name: "Stockholm", latitude: 59.3293, longitude: 18.0686 },
@@ -35,10 +35,8 @@ export const PROJECTS = [
   { name: "Lip Reader", url: "https://lip-reader.klokie.com/" },
 ];
 
-export const MIN_VOLUME = 0.1;
-
-export const clampVolume = (value) =>
-  Math.min(1, Math.max(MIN_VOLUME, Number(value) || DEFAULTS.volume));
+export const pickStation = ({ stations, station }) =>
+  stations.find(({ url }) => url === station) ?? stations[0];
 
 export const clampMinutes = (value, fallback) => {
   const minutes = Math.round(Number(value));

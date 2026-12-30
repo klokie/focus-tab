@@ -1,5 +1,5 @@
 // End-to-end check in real Chrome with a throwaway profile. No dependencies.
-//   node verify.mjs [--shots DIR] [youtube] [today] [sync] [sound] [session] [closed]
+//   node verify.mjs [--shots DIR] [youtube] [today] [sync] [session] [closed]
 // CHROME=/path/to/chrome picks the browser. The scenarios run side by side, each
 // in its own Chrome, and take about a minute: two wait out a real session.
 
@@ -193,60 +193,6 @@ const audioTargets = async (chrome) =>
     ({ type, url }) => type !== "tab" && url.endsWith("/offscreen.html")
   );
 
-// Looks inside the audio page: how many noise loops are alive, and how loud the
-// output is after the volume control. Doubled rain would show six loops, not three.
-async function listen(chrome, volume = 0.5) {
-  const [target] = await audioTargets(chrome);
-  if (!target) return { loops: 0, rms: 0 };
-  const page = await chrome.attach(target.targetId);
-  const instances = async (type) => {
-    const { result } = await page.call("Runtime.evaluate", {
-      expression: `${type}.prototype`,
-    });
-    const { objects } = await page.call("Runtime.queryObjects", {
-      prototypeObjectId: result.objectId,
-    });
-    return objects.objectId;
-  };
-  const on = async (objectId, body) =>
-    (
-      await page.call("Runtime.callFunctionOn", {
-        objectId,
-        functionDeclaration: body,
-        awaitPromise: true,
-        returnByValue: true,
-      })
-    ).result.value;
-  const loops = await on(
-    await instances("AudioBufferSourceNode"),
-    "function () { return this.length; }"
-  );
-  const rms = await on(
-    await instances("GainNode"),
-    `async function () {
-      const outputs = Array.from(this).filter(
-        (node) => Math.abs(node.gain.value - ${volume ** 2}) < 0.002,
-      );
-      const meters = outputs.map((node) => {
-        const meter = node.context.createAnalyser();
-        meter.fftSize = 32768;
-        node.connect(meter);
-        return meter;
-      });
-      await new Promise((done) => setTimeout(done, 900));
-      const levels = meters.map((meter) => {
-        const data = new Float32Array(meter.fftSize);
-        meter.getFloatTimeDomainData(data);
-        return Math.sqrt(data.reduce((sum, x) => sum + x * x, 0) / data.length);
-      });
-      return Math.max(0, ...levels);
-    }`
-  );
-  // Detaching drops our references, or stopped loops would be counted next time.
-  await page.detach();
-  return { loops, rms };
-}
-
 const seconds = (clock) => {
   const [minutes, rest] = clock.split(":").map(Number);
   return minutes * 60 + rest;
@@ -272,74 +218,96 @@ async function setSettings(page, rows, focusMinutes) {
 // --- Scenarios -------------------------------------------------------------
 
 const scenarios = {
-  // Plays a real YouTube video in the side panel.
+  // Plays a real YouTube video, in the tab and in the side panel.
   async youtube({ start, check, agree }) {
     const chrome = await start();
     const a = await chrome.openWindow();
     const b = await chrome.openWindow();
     const label = (page) => page.text("#sound");
+    const frames = (page) =>
+      page.evaluate(`document.querySelectorAll("#inline iframe").length`);
+    const frameCounts = async (...expected) =>
+      until(
+        async () => (await both(a, b, frames)).join() === expected.join(),
+        6000
+      );
     const panels = async () =>
       (await chrome.targets()).filter(
         ({ type, url }) => type !== "tab" && url.endsWith("/player.html")
       );
-    const oneNewPanel = (old) =>
-      until(async () => {
-        const open = await panels();
-        return open.length === 1 && open[0].targetId !== old && open[0];
-      }, 6000);
-    const choose = (page, index) =>
-      page.evaluate(`(() => {
-        const list = document.querySelector("#station");
-        list.selectedIndex = ${index};
-        list.dispatchEvent(new Event("change", { bubbles: true }));
-      })()`);
+    const playState = `document.querySelector("#inline iframe")?.contentDocument.body.dataset.state`;
+    const plays = (page) =>
+      until(async () => (await page.evaluate(playState)) === "1", 20_000);
+
     await a.click("#sound");
-    await agree("built-in rain plays", a, b, label, "Stop");
-    await a.click("#sound");
-    await agree("and stops", a, b, label, "Play");
-    await choose(a, 1);
-    await a.click("#sound");
-    const first = await oneNewPanel();
-    check("side panel opens", Boolean(first));
-    if (!first) return;
     await agree("both windows show it playing", a, b, label, "Stop");
-    const panel = await chrome.attach(first.targetId);
-    const state = () => panel.evaluate("document.body.dataset.state");
+    check("one player, in A", await frameCounts(1, 0));
     check(
-      "YouTube plays",
-      await until(async () => (await state()) === "1", 20_000),
-      `state ${await state()} ${await panel.evaluate(
-        'document.querySelector("#problem").textContent'
-      )}`
+      "YouTube plays in the tab",
+      await plays(a),
+      `state ${await a.evaluate(playState)}`
     );
-    const size = await panel.evaluate(`(() => {
-      const r = document.querySelector("#video").getBoundingClientRect();
-      return [Math.round(r.width), Math.round(r.height)];
+    const size = await a.evaluate(`(() => {
+      const outer = document.querySelector("#inline iframe");
+      const inner = outer.contentDocument.querySelector("#video");
+      return [outer, inner].flatMap((e) => {
+        const r = e.getBoundingClientRect();
+        return [r.width, r.height];
+      });
     })()`);
     check(
-      "player is at least 200 by 200",
-      Math.min(...size) >= 200,
+      "player is 200 by 200",
+      size.every((side) => side === 200),
       size.join(" x ")
     );
-    if (SHOTS) {
-      const { data } = await panel.call("Page.captureScreenshot");
-      writeFileSync(join(SHOTS, "8-panel.png"), Buffer.from(data, "base64"));
-    }
+    await sleep(3500); // YouTube's controls fade.
+    await a.shot("8-inline");
+    await a.evaluate(`(() => {
+      const list = document.querySelector("#station");
+      list.selectedIndex = 1;
+      list.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    check(
+      "another sound replaces it",
+      await until(() =>
+        a.evaluate(
+          `document.querySelector("#inline iframe").contentDocument.querySelector("#video").src.includes("2cLQjwf4Y9g")`
+        )
+      )
+    );
+    check("and plays", await plays(a));
+
+    await a.click("#to-panel");
+    const panel = await until(async () => (await panels())[0], 6000);
+    check(
+      "moves to the side panel",
+      Boolean(panel) && (await frameCounts(0, 0))
+    );
+    await agree("still playing", a, b, label, "Stop");
+    const inside = await chrome.attach(panel.targetId);
+    check(
+      "YouTube plays in the panel",
+      await until(
+        async () =>
+          (await inside.evaluate("document.body.dataset.state")) === "1",
+        20_000
+      )
+    );
     await b.click("#sound");
     await agree("stop from the other window", a, b, label, "Play");
     check("panel is gone", await until(async () => !(await panels()).length));
-    await b.click("#sound");
-    const second = await oneNewPanel(first.targetId);
-    check("play again from B", Boolean(second));
-    await agree("both show it", a, b, label, "Stop");
-    await chrome.cdp("Target.closeTarget", { targetId: second.targetId });
-    await agree(
-      "closing the panel by hand counts as stop",
-      a,
-      b,
-      label,
-      "Play"
+
+    await both(a, b, (page) => page.click("#sound"));
+    check(
+      "play clicked in both at once leaves one player",
+      await until(async () => {
+        const [inA, inB] = await both(a, b, frames);
+        return inA + inB === 1;
+      })
     );
+    await agree("both show it", a, b, label, "Stop");
+    await both(a, b, (page) => page.reload());
+    await agree("reloading the tab counts as stop", a, b, label, "Play");
   },
 
   // Tasks and events are written straight to storage: the test has no accounts.
@@ -362,6 +330,14 @@ const scenarios = {
       "sun times in order",
       times.length === 4 && times.join() === times.toSorted().join(),
       await a.text("#sun")
+    );
+    const tips = await a.evaluate(
+      `[...document.querySelectorAll(".reading")].map((e) => e.title).join("; ")`
+    );
+    check(
+      "icons have tooltips",
+      /^[A-Z][a-z ]+, -?\d+°; .*First light \d.*Last light \d/.test(tips),
+      tips
     );
     check(
       "photo loads",
@@ -426,7 +402,7 @@ const scenarios = {
     check(
       "a new place changes the weather",
       await until(
-        async () => /^Göteborg \d/.test(await b.text("#weather")),
+        async () => /^Göteborg.*\d/.test(await b.text("#weather")),
         15_000
       ),
       await b.text("#weather")
@@ -500,8 +476,8 @@ const scenarios = {
       ["Lists", "youtube.com/playlist?list=PLC77007E23FF423C6"],
     ];
     const isEdited = async (page) =>
-      (await stations(page)).slice(0, 3).join() ===
-      "Rain, built in ,Shore https://youtu.be/6jW4CZ-AoOg,Lists youtube.com/playlist?list=PLC77007E23FF423C6";
+      (await stations(page)).slice(0, 2).join() ===
+      "Shore https://youtu.be/6jW4CZ-AoOg,Lists youtube.com/playlist?list=PLC77007E23FF423C6";
     await setSettings(b, edited, 1);
     await b.click("#settings-form [type=submit]");
     await agree("sounds edited in B", a, b, isEdited, true);
@@ -575,56 +551,11 @@ const scenarios = {
     );
     await sleep(500);
     check(
-      "rain stays off after a Chrome restart",
-      (await a.text("#sound")) === "Play" &&
-        (await audioTargets(chrome)).length === 0
+      "sound stays off after a Chrome restart",
+      (await a.text("#sound")) === "Play"
     );
   },
 
-  async sound({ start, check, agree }) {
-    const chrome = await start();
-    const a = await chrome.openWindow();
-    const b = await chrome.openWindow();
-    const label = (page) => page.text("#sound");
-    check("silent until asked", (await audioTargets(chrome)).length === 0);
-    await both(a, b, (page) => page.click("#sound"));
-    await agree("play, clicked in both at once", a, b, label, "Stop");
-    await sleep(700);
-    let heard = await listen(chrome);
-    const pages = await audioTargets(chrome);
-    check(
-      "one audio page, one copy, audible",
-      pages.length === 1 && heard.loops === 3 && heard.rms > 0.005,
-      `${pages.length} page, ${heard.loops} loops, rms ${heard.rms.toFixed(4)}`
-    );
-    const loudest = await a.evaluate(`(async () => {
-      const { createRain } = await import("./ambient.js");
-      const ctx = new OfflineAudioContext(2, 48000 * 40, 48000);
-      createRain(ctx, ctx.destination);
-      const data = (await ctx.startRendering()).getChannelData(0);
-      return data.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0);
-    })()`);
-    check(
-      "no clipping at full volume",
-      loudest > 0.05 && loudest < 1,
-      `peak ${loudest.toFixed(2)} over 40 s`
-    );
-    for (let round = 0; round < 3; round++) {
-      await a.click("#sound");
-      await agree(`stop from A, round ${round + 1}`, a, b, label, "Play");
-      const gone = await until(
-        async () => (await audioTargets(chrome)).length === 0
-      );
-      check("audio page gone", gone);
-      await b.click("#sound");
-      await agree("play from B", a, b, label, "Stop");
-      heard = await listen(chrome);
-      check("still one copy", heard.loops === 3, `${heard.loops} loops`);
-    }
-  },
-
-  // A full session with rain at the lowest volume. Chrome closes an audio page
-  // after 30 seconds of silence, so this also shows quiet rain keeps playing.
   async session({ start, check, agree }) {
     const chrome = await start();
     const a = await chrome.openWindow();
@@ -632,39 +563,14 @@ const scenarios = {
     await setSettings(a, [], 1);
     await a.click("#settings-form [type=submit]");
     await agree("one-minute session", a, b, clock, "01:00");
-    await a.click("#sound");
-    await b.evaluate(`(() => {
-      const slider = document.querySelector("#volume");
-      slider.value = 0.1;
-      slider.dispatchEvent(new Event("input", { bubbles: true }));
-    })()`);
-    await agree("volume agrees", a, b, (page) => page.value("#volume"), "0.1");
     await a.click("#start");
-    await sleep(48_000);
-    let heard = await listen(chrome, 0.1);
-    check(
-      "quiet rain still playing after 48 s",
-      heard.loops === 3 && heard.rms > 0,
-      `${heard.loops} loops, rms ${heard.rms.toFixed(5)}`
-    );
+    await sleep(50_000);
+    check("still running", await b.visible("#pause"));
     await until(() => a.visible("#start"), 15_000);
     await agree("both move to break at zero", a, b, clock, "05:00");
-    // The chime has just played, so the page stays open and is reused.
-    await a.click("#sound");
-    await sleep(1000);
-    heard = await listen(chrome);
     check(
-      "rain stops right after a chime",
-      heard.loops === 0,
-      `${heard.loops} loops`
-    );
-    await b.click("#sound");
-    await sleep(700);
-    heard = await listen(chrome, 0.1);
-    check(
-      "rain restarts as one copy",
-      heard.loops === 3,
-      `${heard.loops} loops`
+      "one chime",
+      await until(async () => (await audioTargets(chrome)).length === 1)
     );
   },
 

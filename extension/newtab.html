@@ -46,7 +46,7 @@
           <button id="pause" class="primary" type="button" hidden>Pause</button>
           <button id="reset" type="button">Reset</button>
         </div>
-        <div class="sound">
+        <div id="sound-controls" class="sound">
           <select id="station" aria-label="Sound"></select>
           <button id="sound" type="button">Play</button>
           <input
@@ -57,6 +57,16 @@
             step="0.05"
             aria-label="Volume"
           />
+        </div>
+        <div id="inline" hidden>
+          <button
+            id="to-panel"
+            class="quiet"
+            type="button"
+            title="There it keeps playing when this tab closes"
+          >
+            Move to side panel
+          </button>
         </div>
       </section>
 
@@ -110,8 +120,8 @@
         <h2 id="settings-title">Settings</h2>
         <h3>Sounds from YouTube</h3>
         <p class="hint">
-          Up to five videos, live streams or playlists. They play in Chrome's
-          side panel.
+          Up to five videos, live streams or playlists. They play in a small
+          player under the timer.
         </p>
         <div id="station-rows"></div>
         <div class="times">

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Focus Tab",
   "description": "A quiet new tab: one focus, a shared timer, today's tasks and events, weather and background sound.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "minimum_chrome_version": "123",
   "chrome_url_overrides": {
     "newtab": "newtab.html"
@@ -19,7 +19,7 @@
     "declarativeNetRequestWithHostAccess"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://upload.wikimedia.org https://thumb.wikimedia.org; frame-src https://www.youtube.com; connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.todoist.com https://calendar.google.com; base-uri 'none'; form-action 'none'"
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://upload.wikimedia.org https://thumb.wikimedia.org; frame-src 'self' https://www.youtube.com; connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com https://api.todoist.com https://calendar.google.com; base-uri 'none'; form-action 'none'"
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxXs3IS3xgeJNI5ciUIrZAquM26+GPyx9fIQPvy+Z9knRDBL6TxFexcRMKxM4caykhM/82fyNbZYl2Tu3edNIt10yTeTYnjOYodr2g4AnaX4Wcc/OYTE39FTCDTamMMWKvQq+uTBnlGC3csKDlKhc1979GdeEPtPbpDcnUdDytE5MBQEnxIEhPxK6mnjvqTgR5TDPXyc670higs2mICofw5KAybuIHa7p+l/sDTnP4q/L0ZAGx2Nbn2O7WDuwFev0qgdhYBKtXcCnKJsIe509R1SM8vlDrKeshtGlvHXioo3fFcc0rAj6c2uBXg09F9fmhWnu4TOytPIVU8J1vDT5CQIDAQAB",
   "host_permissions": [

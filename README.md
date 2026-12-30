@@ -22,17 +22,17 @@ Everything is under **Settings** on the new tab. None of it needs OAuth.
 
 ## Sound
 
-Pick a sound next to the Play button. The rain is synthesized and works offline.
-The rest are YouTube videos, live streams or playlists, set in Settings. They
-play in Chrome's side panel, because YouTube requires a visible player; the panel
-stays open while you change tabs. YouTube's ads, cookies and embedding rules
-apply. Some videos do not allow embedding.
+Pick a sound and press Play. Sounds are YouTube videos, live streams or
+playlists, set in Settings. The player is 200 by 200 pixels, the smallest YouTube
+allows, and has to stay visible. It stops when its tab closes or goes to another
+page; **Move to side panel** keeps it playing while you change tabs. YouTube's
+ads, cookies and embedding rules apply. Some videos do not allow embedding.
 
 ## Sync
 
 Focus, sounds, session lengths, place and the photo setting follow your Chrome
 sync account; the newest change wins. The Todoist token, the calendar addresses,
-the running timer and the rain stay on each computer.
+the running timer and the volume stay on each computer.
 
 ## Privacy
 
@@ -42,19 +42,19 @@ the running timer and the rain stay on each computer.
 
 ## How it works
 
-| File                     | Job                                                                |
-| ------------------------ | ------------------------------------------------------------------ |
-| `shared.js`              | Defaults, footer projects, timer arithmetic                        |
-| `service-worker.js`      | The only writer of timer and sound state; fetches and stores feeds |
-| `feeds.js`               | Weather, Todoist and calendar requests                             |
-| `ics.js`                 | Reads iCalendar files, including repeating events and time zones   |
-| `player.*`, `youtube.js` | The YouTube player in the side panel                               |
-| `sun.js`                 | Sunrise, sunset, first and last light (civil twilight)             |
-| `sync.js`                | Copies preferences between local storage and Chrome sync           |
-| `newtab.*`               | The page. Draws whatever is in storage and redraws when it changes |
-| `wallpapers.js`          | The photo list                                                     |
-| `offscreen.*`            | The one audio player, so rain cannot play twice                    |
-| `ambient.js`             | Synthesizes the rain. No audio files                               |
+| File                     | Job                                                                       |
+| ------------------------ | ------------------------------------------------------------------------- |
+| `shared.js`              | Defaults, footer projects, timer arithmetic                               |
+| `service-worker.js`      | The only writer of timer state; plays the chime; fetches and stores feeds |
+| `feeds.js`               | Weather, Todoist and calendar requests                                    |
+| `ics.js`                 | Reads iCalendar files, including repeating events and time zones          |
+| `player.*`, `youtube.js` | The YouTube player, in the tab or the side panel                          |
+| `sun.js`                 | Sunrise, sunset, first and last light (civil twilight)                    |
+| `sync.js`                | Copies preferences between local storage and Chrome sync                  |
+| `newtab.*`               | The page. Draws whatever is in storage and redraws when it changes        |
+| `wallpapers.js`          | The photo list                                                            |
+| `offscreen.*`            | The end-of-session chime, which sounds with no tab open                   |
+| `icons.js`               | Weather and sun icons                                                     |
 
 A running timer is saved as the time it ends, so windows cannot drift apart. The
 `key` in the manifest is a public key that gives the extension the same ID on
@@ -68,5 +68,4 @@ node tests/verify.mjs
 ```
 
 The second needs Node 22, Chrome and a network connection, and takes about 70
-seconds. It uses throwaway profiles. Don't add `--mute-audio`: Chrome treats
-muted rain as silence and closes the audio page.
+seconds. It uses throwaway profiles.

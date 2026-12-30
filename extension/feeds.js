@@ -44,7 +44,7 @@ export async function fetchWeather({ latitude, longitude }) {
   const query = new URLSearchParams({
     latitude,
     longitude,
-    current: "temperature_2m,weather_code",
+    current: "temperature_2m,weather_code,is_day",
     daily: "temperature_2m_max,temperature_2m_min",
     timezone: "auto",
     forecast_days: 1,
@@ -55,6 +55,7 @@ export async function fetchWeather({ latitude, longitude }) {
   return {
     temperature: current.temperature_2m,
     code: current.weather_code,
+    isDay: current.is_day === 1,
     high: daily.temperature_2m_max[0],
     low: daily.temperature_2m_min[0],
     timezone,
@@ -62,18 +63,18 @@ export async function fetchWeather({ latitude, longitude }) {
   };
 }
 
-// WMO weather codes.
-export function describeWeather(code) {
-  if (code === 0) return "Clear";
-  if (code <= 2) return "Partly cloudy";
-  if (code === 3) return "Overcast";
-  if (code <= 48) return "Fog";
-  if (code <= 57) return "Drizzle";
-  if (code <= 67) return "Rain";
-  if (code <= 77) return "Snow";
-  if (code <= 82) return "Showers";
-  if (code <= 86) return "Snow showers";
-  return "Thunder";
+// WMO weather codes, as an icon name and its text.
+export function describeWeather(code, isDay) {
+  if (code === 0) return [isDay ? "sun" : "moon", "Clear"];
+  if (code <= 2) return [isDay ? "partly" : "cloud", "Partly cloudy"];
+  if (code === 3) return ["cloud", "Overcast"];
+  if (code <= 48) return ["fog", "Fog"];
+  if (code <= 57) return ["drizzle", "Drizzle"];
+  if (code <= 67) return ["rain", "Rain"];
+  if (code <= 77) return ["snow", "Snow"];
+  if (code <= 82) return ["rain", "Showers"];
+  if (code <= 86) return ["snow", "Snow showers"];
+  return ["thunder", "Thunder"];
 }
 
 // --- Todoist ---------------------------------------------------------------
