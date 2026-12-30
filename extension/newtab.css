@@ -1,0 +1,474 @@
+/* Tokens from the Klokie design system (work/klokie-com/DESIGN.md). */
+:root {
+  --bg: #0a0a0f;
+  --surface: #151520;
+  --text: #f5f5f0;
+  --muted: #b0afa8;
+  --border: #2a2a38;
+  --accent: #fd5b17;
+  --on-accent: #0a0a0f;
+  --sans: "Futura Std", Futura, Jost, "Century Gothic", "Avenir Next",
+    sans-serif;
+  --mono: "Fira Code", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f5f3ed;
+    --surface: #ffffff;
+    --text: #14141a;
+    --muted: #5f5e58;
+    --border: #d9d6cc;
+    color-scheme: light;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 17px/1.5 var(--sans);
+}
+
+/* The rainbow stripe is the progress bar: time spent is wiped from the right. */
+.stripe {
+  position: relative;
+  height: 6px;
+  background: linear-gradient(
+    90deg,
+    #b30603 0 14.28%,
+    #fd5b17 0 28.57%,
+    #ffb600 0 42.85%,
+    #83ea30 0 57.14%,
+    #2a6ad1 0 71.42%,
+    #4a63c8 0 85.71%,
+    #9a79ad 0
+  );
+}
+
+#stripe-spent {
+  position: absolute;
+  inset: 0;
+  background: var(--border);
+  transform: scaleX(0);
+  transform-origin: right;
+}
+
+header,
+main {
+  width: min(1040px, 100% - 48px);
+  margin-inline: auto;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 24px;
+}
+
+.meta {
+  color: var(--muted);
+  font: 400 14px/1.5 var(--mono);
+}
+
+#clock {
+  color: var(--text);
+  margin-right: 12px;
+}
+
+main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 56px 72px;
+  align-content: center;
+  padding-block: 24px 48px;
+}
+
+.focus {
+  grid-column: 1 / -1;
+}
+
+#focus {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  resize: none;
+  padding: 4px 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: 300 clamp(36px, 6vw, 72px) / 1.1 var(--sans);
+  letter-spacing: -0.02em;
+}
+
+#focus::placeholder {
+  color: var(--muted);
+  opacity: 0.6;
+}
+
+#focus:focus {
+  border-bottom-color: var(--accent);
+}
+
+button {
+  padding: 9px 18px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--muted);
+}
+
+:is(button, a, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.primary {
+  min-width: 104px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.primary:hover {
+  border-color: var(--text);
+}
+
+.quiet {
+  padding: 4px 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+}
+
+.quiet:hover {
+  color: var(--text);
+}
+
+.quiet[aria-pressed="true"] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.phases,
+.controls,
+.sound {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.phases {
+  gap: 24px;
+}
+
+#remaining {
+  margin-block: 8px 16px;
+  font: 300 clamp(64px, 9vw, 104px) / 1 var(--mono);
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sound {
+  margin-top: 28px;
+}
+
+.sound button {
+  min-width: 118px;
+}
+
+input[type="range"] {
+  appearance: none;
+  width: 140px;
+  height: 20px;
+  border-radius: 4px;
+  background: linear-gradient(var(--border) 0 0) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+#services {
+  margin-top: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+#services a {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding-block: 13px;
+  border-top: 1px solid var(--border);
+  color: inherit;
+  font-size: 21px;
+  text-decoration: none;
+}
+
+#services li:last-child a {
+  border-bottom: 1px solid var(--border);
+}
+
+#services a:hover .name {
+  color: var(--accent);
+}
+
+#services .name {
+  overflow-wrap: anywhere;
+}
+
+#services .host {
+  overflow: hidden;
+  max-width: 50%;
+  color: var(--muted);
+  font: 400 13px/1.5 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#notice {
+  position: fixed;
+  inset: auto 0 24px;
+  text-align: center;
+}
+
+dialog {
+  width: min(640px, 100% - 32px);
+  margin: auto;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+dialog h2 {
+  font-size: 26px;
+  font-weight: 400;
+}
+
+.hint {
+  margin-bottom: 16px;
+  color: var(--muted);
+}
+
+.service-row {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+dialog input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+}
+
+dialog input[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+
+.times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.times .check {
+  grid-column: 1 / -1;
+}
+
+.check input {
+  margin-right: 6px;
+  accent-color: var(--accent);
+}
+
+#settings-error {
+  min-height: 1.5em;
+  margin-block: 8px;
+}
+
+@media (max-width: 760px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+}
+
+/* --- Today, footer and photo ---------------------------------------------- */
+
+#weather {
+  margin-inline: 24px auto;
+}
+
+.today {
+  display: grid;
+  gap: 32px;
+  align-content: start;
+  min-width: 0;
+}
+
+.today > * {
+  min-width: 0;
+}
+
+.rows {
+  margin-top: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.rows li {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  padding-block: 5px;
+}
+
+.rows a {
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rows a:hover {
+  color: var(--accent);
+}
+
+.mark {
+  flex: none;
+  color: var(--muted);
+  font: 400 13px/1.5 var(--mono);
+}
+
+.mark.urgent {
+  color: var(--accent);
+}
+
+.note {
+  color: var(--muted);
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 32px;
+  width: min(1040px, 100% - 48px);
+  margin-inline: auto;
+  padding-block: 20px;
+  font-size: 15px;
+}
+
+footer nav,
+#credit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  align-items: baseline;
+}
+
+footer a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+footer a:hover {
+  color: var(--text);
+}
+
+#wallpaper {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: brightness(0.36) saturate(0.85);
+}
+
+/* A darkened photo needs the dark colors, whatever the system setting. */
+:root[data-wallpaper] {
+  --bg: #0a0a0f;
+  --surface: #151520;
+  --text: #f5f5f0;
+  --muted: #d2d1ca;
+  --border: rgb(245 245 240 / 0.28);
+  color-scheme: dark;
+  background: var(--bg);
+}
+
+:root[data-wallpaper] body {
+  background: none;
+}
+
+dialog h3 {
+  margin-block: 20px 8px;
+  font-size: 19px;
+  font-weight: 400;
+}
+
+.stack {
+  display: grid;
+  gap: 8px;
+}
+
+.stack .hint {
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+
+dialog textarea {
+  display: block;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: inherit;
+  font: 400 14px/1.5 var(--mono);
+}
