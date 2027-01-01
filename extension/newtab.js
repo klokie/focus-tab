@@ -2,6 +2,7 @@ import {
   DEFAULTS,
   MAX_STATIONS,
   PROJECTS,
+  parseLinks,
   formatClock,
   idleTimer,
   pickStation,
@@ -102,6 +103,14 @@ function outsideLink(text, url) {
   link.rel = "noopener noreferrer";
   link.textContent = text;
   return link;
+}
+
+function renderLinks() {
+  $("projects").replaceChildren(
+    ...[...PROJECTS, ...state.links].map(({ name, url }) =>
+      outsideLink(name, url)
+    )
+  );
 }
 
 // An icon or short text with its meaning as the tooltip and for screen readers.
@@ -271,6 +280,9 @@ function fillSettings() {
   $("chime").checked = state.settings.chime;
   $("todoist-token").value = state.connections.todoistToken;
   $("calendars").value = state.connections.calendars.join("\n");
+  $("links").value = state.links
+    .map(({ name, url }) => `${name} ${url}`)
+    .join("\n");
   $("place").value = state.place.name;
   $("use-wallpaper").checked = state.wallpaper;
 }
@@ -310,6 +322,13 @@ async function saveSettings(event) {
       "A calendar address starts with https://calendar.google.com/calendar/ical/ and ends with .ics.";
     return;
   }
+  const links = parseLinks($("links").value);
+  if (!links) {
+    $("links").focus();
+    $("settings-error").textContent =
+      "Each link needs a name, a space and an address that starts with http:// or https://.";
+    return;
+  }
   const settings = {
     focusMinutes: $("focus-minutes").value,
     breakMinutes: $("break-minutes").value,
@@ -321,6 +340,7 @@ async function saveSettings(event) {
       settings,
       placeName: $("place").value,
       wallpaper: $("use-wallpaper").checked,
+      links,
       connections: { todoistToken: $("todoist-token").value, calendars },
     });
     $("settings").close();
@@ -462,9 +482,10 @@ function apply(values) {
   if ("weatherFeed" in values || "place" in values) renderWeather();
   if ("tasksFeed" in values) renderTasks();
   if ("eventsFeed" in values) renderEvents();
+  if ("links" in values) renderLinks();
   if ("wallpaper" in values || "wallpaperSkip" in values) renderWallpaper();
   if (
-    ["stations", "settings", "place", "wallpaper", "connections"].some(
+    ["stations", "settings", "place", "wallpaper", "connections", "links"].some(
       (name) => name in values
     )
   ) {
@@ -488,10 +509,6 @@ apply({
 });
 setInterval(tick, 200);
 document.addEventListener("visibilitychange", tick);
-
-$("projects").append(
-  ...PROJECTS.map(({ name, url }) => outsideLink(name, url))
-);
 
 function refresh() {
   if (document.hidden) return;

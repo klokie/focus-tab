@@ -19,6 +19,8 @@ export const DEFAULTS = {
   wallpaperSkip: 0,
   // Secrets. Kept on this computer, never synced.
   connections: { todoistToken: "", calendars: [] },
+  // Your own footer links. They can be private addresses, so never synced.
+  links: [],
   // Last answer from each service: { data, error, source, at }.
   weatherFeed: null,
   tasksFeed: null,
@@ -34,6 +36,18 @@ export const PROJECTS = [
   { name: "Solfeggio", url: "https://solfeggio.klokie.com/" },
   { name: "Lip Reader", url: "https://lip-reader.klokie.com/" },
 ];
+
+// One link per line: a name, then its address. Null if any line is not that.
+export function parseLinks(text) {
+  const links = [];
+  for (const line of text.split("\n").map((line) => line.trim())) {
+    if (!line) continue;
+    const [, name, url] = line.match(/^(.+?)\s+(https?:\/\/\S+)$/) ?? [];
+    if (!URL.canParse(url ?? "")) return null;
+    links.push({ name, url });
+  }
+  return links;
+}
 
 export const pickStation = ({ stations, station }) =>
   stations.find(({ url }) => url === station) ?? stations[0];

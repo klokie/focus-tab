@@ -87,6 +87,7 @@ async function configure({
   placeName,
   wallpaper,
   connections,
+  links,
 }) {
   const saved = await chrome.storage.local.get({ place: DEFAULTS.place });
   const wanted = placeName.trim();
@@ -114,6 +115,7 @@ async function configure({
     settings: cleanSettings,
     place,
     wallpaper: Boolean(wallpaper),
+    links,
     connections: {
       todoistToken: connections.todoistToken.trim(),
       calendars: connections.calendars.filter(isCalendarAddress),

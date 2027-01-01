@@ -348,6 +348,33 @@ const scenarios = {
       "nothing shown for accounts that are not connected",
       !(await a.visible("#tasks")) && !(await a.visible("#events"))
     );
+    const saveLinks = (text) =>
+      a.evaluate(`(() => {
+      document.querySelector("#open-settings").click();
+      document.querySelector("#links").value = ${JSON.stringify(text)};
+      document.querySelector("#settings-form").requestSubmit();
+    })()`);
+    await saveLinks("Bad javascript:alert(1)");
+    check(
+      "unusable link refused",
+      (await a.text("#settings-error")).startsWith("Each link")
+    );
+    await a.evaluate(`document.querySelector("#settings").close()`);
+    await saveLinks("My server https://server.example:9443/");
+    const lastLink = `(() => { const l = document.querySelector("#projects a:last-child"); return l.textContent + " " + l.href; })()`;
+    check(
+      "own link in the footer of both windows",
+      await until(
+        async () =>
+          (await b.evaluate(lastLink)) ===
+          "My server https://server.example:9443/"
+      ),
+      await b.evaluate(lastLink)
+    );
+    check(
+      "own link not synced",
+      !("links" in (await a.evaluate("chrome.storage.sync.get()")))
+    );
     await a.evaluate(`(async () => {
       const at = Date.now();
       const event = (title, from, to) =>

@@ -31,7 +31,7 @@ ads, cookies and embedding rules apply. Some videos do not allow embedding.
 ## Sync
 
 Focus, sounds, session lengths, place and the photo setting follow your Chrome
-sync account; the newest change wins. The Todoist token, the calendar addresses,
+sync account; the newest change wins. The Todoist token, the calendar addresses, your own footer links,
 the running timer and the volume stay on each computer.
 
 ## Privacy
@@ -60,8 +60,8 @@ A running timer is saved as the time it ends, so windows cannot drift apart. The
 `key` in the manifest is a public key that gives the extension the same ID on
 every computer, which Chrome sync needs.
 
-The footer links to my own projects. Change `PROJECTS` in `shared.js` to show
-yours.
+The footer links to my own projects. Add yours in Settings, or change `PROJECTS`
+in `shared.js`.
 
 ## Test
 
